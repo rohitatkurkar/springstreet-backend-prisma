@@ -1,0 +1,69 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: prisma_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-prisma}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-prisma_secret}
+      POSTGRES_DB: ${DB_NAME:-prismadb}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-prisma} -d ${DB_NAME:-prismadb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    container_name: prisma_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-prisma}
+      DB_PASSWORD: ${DB_PASSWORD:-prisma_secret}
+      DB_NAME: ${DB_NAME:-prismadb}
+      DB_SSLMODE: disable
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ENV: ${ENV:-development}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    container_name: prisma_worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-prisma}
+      DB_PASSWORD: ${DB_PASSWORD:-prisma_secret}
+      DB_NAME: ${DB_NAME:-prismadb}
+      DB_SSLMODE: disable
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ENV: ${ENV:-development}
+      # CRON_SCHEDULE overrides the default 0 6 * * * (6 AM daily)
+      CRON_SCHEDULE: ${CRON_SCHEDULE:-0 6 * * *}
+
+volumes:
+  postgres_data:
